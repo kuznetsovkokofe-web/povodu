@@ -33,7 +33,20 @@ function openMachine(id, updateUrl = true) {
 
   selectedMachine = String(id);
   $("machine-number").textContent = selectedMachine;
+const warningId = "machine-payment-warning";
+let warning = $(warningId);
 
+if (selectedMachine !== "393") {
+  if (!warning) {
+    warning = document.createElement("p");
+    warning.id = warningId;
+    warning.className = "muted small";
+    warning.textContent = 'Переконайтеся що на екрані водомату немає залишкового балансу і міститься напис "Внесіть кошти..."';
+    $("continue-button").insertAdjacentElement("beforebegin", warning);
+  }
+} else if (warning) {
+  warning.remove();
+}
   if (updateUrl) {
     history.pushState(
       { view: "machine", id: selectedMachine },
