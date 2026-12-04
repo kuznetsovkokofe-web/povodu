@@ -43,6 +43,7 @@ if (selectedMachine !== "393") {
    warning.className = "muted small";
 warning.style.fontSize = "16px";
 warning.style.fontWeight = "700";
+    warning.style.color = "#003366";
     warning.textContent = 'Переконайтеся що на екрані водомату немає залишкового балансу і міститься напис "Внесіть кошти..."';
     $("continue-button").insertAdjacentElement("beforebegin", warning);
   }
