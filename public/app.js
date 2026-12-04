@@ -40,7 +40,9 @@ if (selectedMachine !== "393") {
   if (!warning) {
     warning = document.createElement("p");
     warning.id = warningId;
-    warning.className = "muted small";
+   warning.className = "muted small";
+warning.style.fontSize = "16px";
+warning.style.fontWeight = "700";
     warning.textContent = 'Переконайтеся що на екрані водомату немає залишкового балансу і міститься напис "Внесіть кошти..."';
     $("continue-button").insertAdjacentElement("beforebegin", warning);
   }
