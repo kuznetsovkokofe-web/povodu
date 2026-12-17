@@ -1086,7 +1086,37 @@ app.post('/api/card-orders', async (req, res) => {
   }
 });
 
+app.post('/admin/card-orders/status', adminAuth, async (req, res) => {
+  try {
+    const id = String(req.body.id || '');
+    const status = String(req.body.status || '');
 
+    if (!/^[0-9a-f-]{36}$/i.test(id) ||
+        !['Нове', 'Виконано'].includes(status)) {
+      return res.status(400).send('Некоректні дані замовлення.');
+    }
+
+    await pool.execute(
+      'UPDATE card_orders SET status = ? WHERE id = ?',
+      [status, id]
+    );
+
+    const filter = ['all', 'new', 'done'].includes(req.body.filter)
+      ? req.body.filter
+      : 'all';
+
+    const page = Math.max(1, Number.parseInt(req.body.page, 10) || 1);
+
+    return res.redirect(
+      `/admin?period=${encodeURIComponent(req.body.period || 'today')}` +
+      `&machine=${encodeURIComponent(req.body.machine || 'all')}` +
+      `&orderStatus=${filter}&orderPage=${page}`
+    );
+  } catch (error) {
+    console.error('Card order status update failed:', error.message);
+    return res.status(500).send('Не вдалося змінити статус замовлення.');
+  }
+});
 app.get('/admin', adminAuth, async (req, res) => {
   try {
     // Фільтри статистики
