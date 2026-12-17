@@ -1178,13 +1178,48 @@ app.get('/admin', adminAuth, async (req, res) => {
       params
     );
 
-    // Замовлення карток — наявний розділ
-    const [orders] = await pool.execute(
-      `SELECT id, created_at, status, last_name, first_name,
-              phone, machine_id, city, carrier, branch
-       FROM card_orders
-       ORDER BY created_at DESC`
-    );
+    // Замовлення карток: фільтр і пагінація
+const orderStatusFilter = ['all', 'new', 'done'].includes(req.query.orderStatus)
+  ? req.query.orderStatus
+  : 'all';
+
+const orderPageSize = 50;
+const requestedOrderPage = Math.max(
+  1,
+  Number.parseInt(req.query.orderPage, 10) || 1
+);
+
+let orderWhere = '';
+if (orderStatusFilter === 'new') {
+  orderWhere = "WHERE status = 'Нове'";
+} else if (orderStatusFilter === 'done') {
+  orderWhere = "WHERE status = 'Виконано'";
+}
+
+const [orderCountRows] = await pool.execute(
+  `SELECT COUNT(*) AS total FROM card_orders ${orderWhere}`
+);
+
+const orderTotal = Number(orderCountRows[0].total || 0);
+const orderTotalPages = Math.max(1, Math.ceil(orderTotal / orderPageSize));
+const safeOrderPage = Math.min(requestedOrderPage, orderTotalPages);
+const orderOffset = (safeOrderPage - 1) * orderPageSize;
+
+const [orders] = await pool.execute(
+  `SELECT id, created_at, status, last_name, first_name,
+          phone, machine_id, city, carrier, branch
+   FROM card_orders
+   ${orderWhere}
+   ORDER BY
+     CASE status
+       WHEN 'Нове' THEN 0
+       WHEN 'Виконано' THEN 1
+       ELSE 2
+     END,
+     created_at DESC
+   LIMIT ? OFFSET ?`,
+  [orderPageSize, orderOffset]
+);
 
     const money = value =>
       (Number(value || 0) / 100).toLocaleString('uk-UA', {
