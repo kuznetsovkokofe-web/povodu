@@ -1384,7 +1384,24 @@ ${machineStatsRows || '<tr><td colspan="5">За цей період платеж
 
 <section class="panel">
 <h2 style="margin-top:0">Замовлення карток постійного клієнта</h2>
-<p>Усього замовлень: ${orders.length}. Дані призначені для оформлення карток і доставки; зберігайте їх конфіденційно.</p>
+
+<p>Замовлень за фільтром: ${orderTotal}. Сторінка ${safeOrderPage} із ${orderTotalPages}.</p>
+
+<form method="GET" action="/admin" class="filters">
+  <input type="hidden" name="period" value="${escapeHtml(period)}">
+  <input type="hidden" name="machine" value="${escapeHtml(selectedMachine)}">
+
+  <div>
+    <label for="orderStatus">Статус замовлень</label>
+    <select id="orderStatus" name="orderStatus" onchange="this.form.submit()">
+      <option value="all" ${orderStatusFilter === 'all' ? 'selected' : ''}>Усі</option>
+      <option value="new" ${orderStatusFilter === 'new' ? 'selected' : ''}>Нові</option>
+      <option value="done" ${orderStatusFilter === 'done' ? 'selected' : ''}>Виконані</option>
+    </select>
+  </div>
+  <input type="hidden" name="orderPage" value="1">
+</form>
+
 <div class="wrap">
 <table>
 <thead><tr>
@@ -1393,6 +1410,11 @@ ${machineStatsRows || '<tr><td colspan="5">За цей період платеж
 </tr></thead>
 <tbody>${orderRows || '<tr><td colspan="8">Замовлень поки немає.</td></tr>'}</tbody>
 </table>
+</div>
+
+<div class="filters" style="margin-top:16px">
+  ${safeOrderPage > 1 ? `<a href="/admin?period=${encodeURIComponent(period)}&machine=${encodeURIComponent(selectedMachine)}&orderStatus=${orderStatusFilter}&orderPage=${safeOrderPage - 1}">← Попередня</a>` : ''}
+  ${safeOrderPage < orderTotalPages ? `<a href="/admin?period=${encodeURIComponent(period)}&machine=${encodeURIComponent(selectedMachine)}&orderStatus=${orderStatusFilter}&orderPage=${safeOrderPage + 1}">Наступна →</a>` : ''}
 </div>
 </section>
 
