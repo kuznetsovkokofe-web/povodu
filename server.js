@@ -1251,24 +1251,38 @@ const [orders] = await pool.execute(
       </tr>
     `).join('');
 
-    const orderRows = orders.map(o => {
-      const date = new Date(
-        String(o.created_at).replace(' ', 'T') + 'Z'
-      );
+const orderRows = orders.map(o => {
+  const date = new Date(
+    String(o.created_at).replace(' ', 'T') + 'Z'
+  );
 
-      return `<tr>
-        <td>${escapeHtml(date.toLocaleString('uk-UA', {
-          timeZone: 'Europe/Kyiv'
-        }))}</td>
-        <td>${escapeHtml(o.last_name)} ${escapeHtml(o.first_name)}</td>
-        <td>${escapeHtml(o.phone)}</td>
-        <td>${escapeHtml(o.machine_id)}</td>
-        <td>${escapeHtml(o.city)}</td>
-        <td>${escapeHtml(o.carrier)}</td>
-        <td>${escapeHtml(o.branch)}</td>
-        <td>${escapeHtml(o.status)}</td>
-      </tr>`;
-    }).join('');
+  return `<tr>
+    <td>${escapeHtml(date.toLocaleString('uk-UA', {
+      timeZone: 'Europe/Kyiv'
+    }))}</td>
+    <td>${escapeHtml(o.last_name)} ${escapeHtml(o.first_name)}</td>
+    <td>${escapeHtml(o.phone)}</td>
+    <td>${escapeHtml(o.machine_id)}</td>
+    <td>${escapeHtml(o.city)}</td>
+    <td>${escapeHtml(o.carrier)}</td>
+    <td>${escapeHtml(o.branch)}</td>
+    <td>
+      <form method="POST" action="/admin/card-orders/status">
+        <input type="hidden" name="id" value="${escapeHtml(o.id)}">
+        <input type="hidden" name="filter" value="${orderStatusFilter}">
+        <input type="hidden" name="page" value="${safeOrderPage}">
+        <input type="hidden" name="period" value="${period}">
+        <input type="hidden" name="machine" value="${escapeHtml(selectedMachine)}">
+
+        <select name="status">
+          <option value="Нове" ${o.status === 'Нове' ? 'selected' : ''}>Нове</option>
+          <option value="Виконано" ${o.status === 'Виконано' ? 'selected' : ''}>Виконано</option>
+        </select>
+        <button type="submit">Зберегти</button>
+      </form>
+    </td>
+  </tr>`;
+}).join('');
 
     res.type('html').send(`<!doctype html>
 <html lang="uk">
