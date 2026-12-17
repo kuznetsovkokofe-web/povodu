@@ -1086,8 +1086,69 @@ app.post('/api/card-orders', async (req, res) => {
   }
 });
 
-app.get('/admin', adminAuth, async (_req, res) => {
+
+app.get('/admin', adminAuth, async (req, res) => {
   try {
+    // Фільтри статистики
+    const allowedPeriods = ['today', '7days', 'month', 'all'];
+    const period = allowedPeriods.includes(req.query.period)
+      ? req.query.period
+      : 'today';
+
+    const selectedMachine = MACHINES.includes(String(req.query.machine || ''))
+      ? String(req.query.machine)
+      : 'all';
+
+    let conditions = ["status = 'paid'"];
+    const params = [];
+
+    if (period === 'today') {
+      conditions.push('created_at >= UTC_DATE()');
+    } else if (period === '7days') {
+      conditions.push('created_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY');
+    } else if (period === 'month') {
+      conditions.push(
+        "created_at >= DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-01 00:00:00')"
+      );
+    }
+
+    if (selectedMachine !== 'all') {
+      conditions.push('machine_id = ?');
+      params.push(selectedMachine);
+    }
+
+    const whereSql = conditions.join(' AND ');
+
+    // Загальні показники
+    const [summaryRows] = await pool.execute(
+      `SELECT
+         COUNT(*) AS payments_count,
+         COALESCE(SUM(liters), 0) AS total_liters,
+         COALESCE(SUM(amount), 0) AS total_amount,
+         COALESCE(AVG(amount), 0) AS average_amount
+       FROM water_payments
+       WHERE ${whereSql}`,
+      params
+    );
+
+    const summary = summaryRows[0];
+
+    // Статистика по водоматах
+    const [machineRows] = await pool.execute(
+      `SELECT
+         machine_id,
+         COUNT(*) AS payments_count,
+         COALESCE(SUM(liters), 0) AS total_liters,
+         COALESCE(SUM(amount), 0) AS total_amount,
+         COALESCE(AVG(amount), 0) AS average_amount
+       FROM water_payments
+       WHERE ${whereSql}
+       GROUP BY machine_id
+       ORDER BY machine_id`,
+      params
+    );
+
+    // Замовлення карток — наявний розділ
     const [orders] = await pool.execute(
       `SELECT id, created_at, status, last_name, first_name,
               phone, machine_id, city, carrier, branch
@@ -1095,7 +1156,37 @@ app.get('/admin', adminAuth, async (_req, res) => {
        ORDER BY created_at DESC`
     );
 
-    const rows = orders.map(o => {
+    const money = value =>
+      (Number(value || 0) / 100).toLocaleString('uk-UA', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      }) + ' грн';
+
+    const periodLabels = {
+      today: 'Сьогодні',
+      '7days': 'Останні 7 днів',
+      month: 'Поточний місяць',
+      all: 'Увесь час'
+    };
+
+    const machineOptions = [
+      `<option value="all" ${selectedMachine === 'all' ? 'selected' : ''}>Усі водомати</option>`,
+      ...MACHINES.map(id =>
+        `<option value="${escapeHtml(id)}" ${selectedMachine === id ? 'selected' : ''}>${escapeHtml(id)}</option>`
+      )
+    ].join('');
+
+    const machineStatsRows = machineRows.map(m => `
+      <tr>
+        <td><strong>${escapeHtml(m.machine_id)}</strong></td>
+        <td>${Number(m.payments_count)}</td>
+        <td>${Number(m.total_liters)} л</td>
+        <td><strong>${money(m.total_amount)}</strong></td>
+        <td>${money(m.average_amount)}</td>
+      </tr>
+    `).join('');
+
+    const orderRows = orders.map(o => {
       const date = new Date(
         String(o.created_at).replace(' ', 'T') + 'Z'
       );
@@ -1119,38 +1210,121 @@ app.get('/admin', adminAuth, async (_req, res) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Замовлення карток — ПоВоду</title>
+<title>Адмін-панель — ПоВоду</title>
 <style>
-body{font:15px system-ui,sans-serif;margin:24px;color:#12314a}
-h1{color:#0877bd}
-p{color:#55748a}
+*{box-sizing:border-box}
+body{font:15px system-ui,sans-serif;margin:24px;color:#12314a;background:#f5f9fc}
+h1,h2{color:#07558a}
+h1{margin-bottom:6px}
+h2{margin-top:32px}
+.panel{background:#fff;padding:20px;border-radius:12px;margin:18px 0;box-shadow:0 2px 10px #12314a0d}
+.filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+label{display:block;font-weight:600;margin-bottom:5px}
+select,button{font:inherit;padding:10px 12px;border:1px solid #c8dce9;border-radius:7px}
+button{background:#07558a;color:white;border:0;cursor:pointer}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:18px}
+.metric{background:#eaf5fc;padding:16px;border-radius:10px}
+.metric span{display:block;color:#55748a;font-size:13px}
+.metric strong{display:block;font-size:24px;color:#003b68;margin-top:5px}
 .wrap{overflow:auto}
-table{border-collapse:collapse;width:100%;min-width:950px}
+table{border-collapse:collapse;width:100%;min-width:650px;background:white}
 th,td{padding:11px;border:1px solid #d7eaf5;text-align:left}
 th{background:#eaf7ff}
 tr:nth-child(even){background:#f7fbfe}
+.note{color:#55748a;font-size:13px}
 </style>
 </head>
 <body>
-<h1>Замовлення карток постійного клієнта</h1>
-<p>Усього замовлень: ${orders.length}.
-Дані призначені для оформлення карток і доставки; зберігайте їх конфіденційно.</p>
+
+<h1>PoVodu — адміністративна панель</h1>
+<p class="note">Статистика платежів та замовлення карток постійного клієнта.</p>
+
+<section class="panel">
+<h2 style="margin-top:0">Статистика водоматів</h2>
+
+<form method="GET" action="/admin" class="filters">
+  <div>
+    <label for="period">Період</label>
+    <select name="period" id="period">
+      <option value="today" ${period === 'today' ? 'selected' : ''}>Сьогодні</option>
+      <option value="7days" ${period === '7days' ? 'selected' : ''}>Останні 7 днів</option>
+      <option value="month" ${period === 'month' ? 'selected' : ''}>Поточний місяць</option>
+      <option value="all" ${period === 'all' ? 'selected' : ''}>Увесь час</option>
+    </select>
+  </div>
+
+  <div>
+    <label for="machine">Водомат</label>
+    <select name="machine" id="machine">
+      ${machineOptions}
+    </select>
+  </div>
+
+  <button type="submit">Показати</button>
+</form>
+
+<p class="note">Період: ${periodLabels[period]}. Враховуються тільки платежі зі статусом paid.</p>
+
+<div class="cards">
+  <div class="metric">
+    <span>Загальний виторг</span>
+    <strong>${money(summary.total_amount)}</strong>
+  </div>
+  <div class="metric">
+    <span>Продано води</span>
+    <strong>${Number(summary.total_liters)} л</strong>
+  </div>
+  <div class="metric">
+    <span>Кількість платежів</span>
+    <strong>${Number(summary.payments_count)}</strong>
+  </div>
+  <div class="metric">
+    <span>Середній чек</span>
+    <strong>${money(summary.average_amount)}</strong>
+  </div>
+</div>
+
+<h2>Результати по водоматах</h2>
+<div class="wrap">
+<table>
+<thead>
+<tr>
+<th>Водомат</th>
+<th>Платежі</th>
+<th>Літри</th>
+<th>Виторг</th>
+<th>Середній чек</th>
+</tr>
+</thead>
+<tbody>
+${machineStatsRows || '<tr><td colspan="5">За цей період платежів немає.</td></tr>'}
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="panel">
+<h2 style="margin-top:0">Замовлення карток постійного клієнта</h2>
+<p>Усього замовлень: ${orders.length}. Дані призначені для оформлення карток і доставки; зберігайте їх конфіденційно.</p>
 <div class="wrap">
 <table>
 <thead><tr>
 <th>Дата</th><th>Клієнт</th><th>Телефон</th><th>Водомат</th>
 <th>Місто</th><th>Служба</th><th>Відділення</th><th>Статус</th>
 </tr></thead>
-<tbody>${rows || '<tr><td colspan="8">Замовлень поки немає.</td></tr>'}</tbody>
+<tbody>${orderRows || '<tr><td colspan="8">Замовлень поки немає.</td></tr>'}</tbody>
 </table>
 </div>
+</section>
+
 </body>
 </html>`);
   } catch (error) {
-    console.error('Admin orders load failed:', error.message);
-    return res.status(500).send('Не вдалося завантажити замовлення.');
+    console.error('Admin page load failed:', error.message);
+    return res.status(500).send('Не вдалося завантажити адмін-панель.');
   }
 });
+
 
 app.get('/machine/:id', (req, res) => {
   if (!MACHINES.includes(String(req.params.id))) {
