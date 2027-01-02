@@ -1154,8 +1154,8 @@ app.get('/admin', adminAuth, async (req, res) => {
       `SELECT
          COUNT(*) AS payments_count,
          COALESCE(SUM(liters), 0) AS total_liters,
-         COALESCE(SUM(amount), 0) AS total_amount,
-         COALESCE(AVG(amount), 0) AS average_amount
+         COALESCE(SUM(amount) * 0.987, 0) AS total_amount,
+         COALESCE(AVG(amount) * 0.987, 0) AS average_amount
        FROM water_payments
        WHERE ${whereSql}`,
       params
@@ -1169,8 +1169,8 @@ app.get('/admin', adminAuth, async (req, res) => {
          machine_id,
          COUNT(*) AS payments_count,
          COALESCE(SUM(liters), 0) AS total_liters,
-         COALESCE(SUM(amount), 0) AS total_amount,
-         COALESCE(AVG(amount), 0) AS average_amount
+         COALESCE(SUM(amount) * 0.987, 0) AS total_amount,
+         COALESCE(AVG(amount) * 0.987, 0) AS average_amount
        FROM water_payments
        WHERE ${whereSql}
        GROUP BY machine_id
