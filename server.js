@@ -1177,7 +1177,18 @@ app.get('/admin', adminAuth, async (req, res) => {
        ORDER BY machine_id`,
       params
     );
-
+// Денна виручка по кожному водомату
+const [dailyRows] = await pool.execute(
+  `SELECT
+     DATE(created_at) AS sale_date,
+     machine_id,
+     COALESCE(SUM(amount) * 0.987, 0) AS total_amount
+   FROM water_payments
+   WHERE ${whereSql}
+   GROUP BY DATE(created_at), machine_id
+   ORDER BY sale_date, machine_id`,
+  params
+);
     // Замовлення карток: фільтр і пагінація
 const orderStatusFilter = ['all', 'new', 'done'].includes(req.query.orderStatus)
   ? req.query.orderStatus
@@ -1226,7 +1237,81 @@ const [orders] = await pool.execute(
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
       }) + ' грн';
+// Підготовка даних графіка
+const chartColors = [
+  '#1976d2',
+  '#16a085',
+  '#e67e22',
+  '#8e44ad',
+  '#d64545',
+  '#607d8b'
+];
 
+const chartMachines = [...new Set(dailyRows.map(r => String(r.machine_id)))];
+
+const chartByDay = new Map();
+
+for (const row of dailyRows) {
+  const day = String(row.sale_date).slice(0, 10);
+
+  if (!chartByDay.has(day)) {
+    chartByDay.set(day, []);
+  }
+
+  chartByDay.get(day).push({
+    machine: String(row.machine_id),
+    amount: Number(row.total_amount || 0)
+  });
+}
+
+const chartMax = Math.max(
+  0,
+  ...[...chartByDay.values()].map(items =>
+    items.reduce((sum, item) => sum + item.amount, 0)
+  )
+);
+
+const chartRows = [...chartByDay.entries()].map(([day, items]) => {
+  const total = items.reduce((sum, item) => sum + item.amount, 0);
+
+  const segments = items.map(item => {
+    const color = chartColors[
+      Math.max(0, MACHINES.indexOf(item.machine)) % chartColors.length
+    ];
+
+    const height = chartMax > 0
+      ? (item.amount / chartMax) * 180
+      : 0;
+
+    return `<div
+      style="height:${height.toFixed(2)}px;background:${color}"
+      title="Водомат ${escapeHtml(item.machine)}: ${money(item.amount)}">
+    </div>`;
+  }).join('');
+
+  const dateLabel = day.slice(8, 10) + '.' + day.slice(5, 7);
+
+  return `
+    <div class="chart-column">
+      <div class="chart-total">${money(total)}</div>
+      <div class="chart-stack">${segments}</div>
+      <div class="chart-date">${dateLabel}</div>
+    </div>
+  `;
+}).join('');
+
+const chartLegend = chartMachines.map(machine => {
+  const color = chartColors[
+    Math.max(0, MACHINES.indexOf(machine)) % chartColors.length
+  ];
+
+  return `
+    <span class="chart-legend-item">
+      <i style="background:${color}"></i>
+      ${escapeHtml(machine)}
+    </span>
+  `;
+}).join('');
     const periodLabels = {
       today: 'Сьогодні',
       '7days': 'Останні 7 днів',
@@ -1311,6 +1396,62 @@ th,td{padding:11px;border:1px solid #d7eaf5;text-align:left}
 th{background:#eaf7ff}
 tr:nth-child(even){background:#f7fbfe}
 .note{color:#55748a;font-size:13px}
+.chart-scroll{
+  overflow-x:auto;
+  padding:12px 0;
+}
+.chart-area{
+  display:flex;
+  align-items:end;
+  gap:12px;
+  min-width:max-content;
+  min-height:240px;
+  padding:10px 4px 0;
+}
+.chart-column{
+  width:65px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:end;
+}
+.chart-total{
+  font-size:10px;
+  color:#55748a;
+  margin-bottom:5px;
+  white-space:nowrap;
+}
+.chart-stack{
+  width:38px;
+  display:flex;
+  flex-direction:column-reverse;
+  justify-content:flex-start;
+  overflow:hidden;
+  border-radius:4px 4px 0 0;
+}
+.chart-date{
+  font-size:11px;
+  margin-top:7px;
+  color:#55748a;
+}
+.chart-legend{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-top:16px;
+}
+.chart-legend-item{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  font-size:13px;
+}
+.chart-legend-item i{
+  display:inline-block;
+  width:12px;
+  height:12px;
+  border-radius:3px;
+}
 </style>
 </head>
 <body>
@@ -1362,7 +1503,17 @@ tr:nth-child(even){background:#f7fbfe}
     <strong>${money(summary.average_amount)}</strong>
   </div>
 </div>
+<h2>Продажі по днях</h2>
 
+<div class="chart-scroll">
+  <div class="chart-area">
+    ${chartRows || '<p class="note">За цей період платежів немає.</p>'}
+  </div>
+</div>
+
+<div class="chart-legend">
+  ${chartLegend}
+</div>
 <h2>Результати по водоматах</h2>
 <div class="wrap">
 <table>
